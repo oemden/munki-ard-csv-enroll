@@ -1,6 +1,6 @@
 <?PHP
 error_reporting (E_ALL ^ E_NOTICE);
-// Version=1.2.1
+// Version=1.6
   $hostdir = $_POST['hostdir'];
   $version = $_POST['version'];
   if(!empty($_FILES['uploaded_file']))
