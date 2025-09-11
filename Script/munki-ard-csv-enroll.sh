@@ -19,7 +19,7 @@ MUNKI_REPO_URL="http://munki.${DomainName}"
 reset_manifest=0 ## 1 ( if you want ) | 0 ( if you don't want ) to reset the Host Manifest in the Repo | WARNING ! For now script will replace Manifest !
 munki_bootstrap=0 ## If you want to bootstrap munki at first boot. Be carefull and test it.
 reboot_after_enroll=0 # 1 ( if you want ) | 0 ( if you don't want ) to reboot after enrolment #TODO
-AUTH="Authorization: Basic bXVua2k6bXVua2k=" ## Please refer to: https://github.com/munki/munki/wiki/Using-Basic-Authentication
+munki_http_basic_auth="Authorization: Basic bXVua2k6bXVua2k=" ## Please refer to: https://github.com/munki/munki/wiki/Using-Basic-Authentication
 
 ## ------------------------------- Cloudflare ---------------------------------------- #
 check_for_cloudflare=0 # 1 ( if you want ) | 0 ( if you don't want ) to Check Cloudflare Status before running the enrolment
@@ -112,7 +112,7 @@ cmd_warpcli="/usr/local/bin/warp-cli"
 #################################### prepare stuff ##########################################
 function UrlCheck() {
  # check url is reachable
-  "${cmd_curl}" -o /dev/null -H "${AUTH}" -sw "%{http_code}" "${1}" | grep '^[0-9]\+'
+  "${cmd_curl}" -o /dev/null -H "${munki_http_basic_auth}" -sw "%{http_code}" "${1}" | grep '^[0-9]\+'
 }
 
 function munki_UrlsAvailability {
@@ -147,7 +147,7 @@ function GetCsvFiles {
  for csv_file in "${BU_CSV_FILES[@]}"
   do
   if [[ "${csv_METHOD}" == "HTTP" ]] ; then
-   	"${cmd_curl}" -H "${AUTH}" -s --fail "${MUNKI_ENROLL_DIR}/${csv_file}" --output "${WorkingDirectory}/${csv_file}"
+   	"${cmd_curl}" -H "${munki_http_basic_auth}" -s --fail "${MUNKI_ENROLL_DIR}/${csv_file}" --output "${WorkingDirectory}/${csv_file}"
   elif [[ "${csv_METHOD}" == "USB" ]] ; then
     cp "/Volumes/${USB_Volume}/csv/${csv_file}" "${WorkingDirectory}/${csv_file}"
   fi
@@ -433,10 +433,10 @@ function SetHostMunkiPrefs {
  echo " Writing munki SoftwareRepoURL"
  CmdDefaultsWritePlist "${munki_preferences_plist}" SoftwareRepoURL -string "${MUNKI_REPO_URL}"
 
- if [[ -n "${AUTH}" ]] || [[ -n "${cf_access_client_id}" ]] || [[ -n "${cf_access_client_secret}" ]]; then
+ if [[ -n "${munki_http_basic_auth}" ]] || [[ -n "${cf_access_client_id}" ]] || [[ -n "${cf_access_client_secret}" ]]; then
   echo " Writing munki http authentication"
     auth_headers=()
-  [[ -n "${AUTH}" ]] && auth_headers+=("${AUTH}")
+  [[ -n "${munki_http_basic_auth}" ]] && auth_headers+=("${munki_http_basic_auth}")
   [[ -n "${cf_access_client_id}" ]] && auth_headers+=("${cf_access_client_id}")
   [[ -n "${cf_access_client_secret}" ]] && auth_headers+=("${cf_access_client_secret}")
   CmdDefaultsWritePlist "${munki_preferences_plist}" AdditionalHttpHeaders -array "${auth_headers[@]}"
@@ -453,7 +453,7 @@ function SetHostMunkiReportsPrefs {
  echo "Writing munkiReport Preferences"
  CmdDefaultsWritePlist "${munkireport_preferences_plist}" BaseUrl -string "${jungle_munkiReportURL}"
  CmdDefaultsWritePlist "${munkireport_preferences_plist}" Passphrase -string "${host_MR_Key}"
- if [[ -n "${AUTH}" ]] ; then
+ if [[ -n "${munki_http_basic_auth}" ]] ; then
   CmdDefaultsWritePlist "${munkireport_preferences_plist}" UseMunkiAdditionalHttpHeaders -bool true
  fi
 }
@@ -559,7 +559,7 @@ function CheckIfHostManifestExistOnMunkiRepo {
  munki_host_manifest_check=$( UrlCheck "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" )
   if [[ "${munki_host_manifest_check}" =~ "OK" ]] ; then
    echo " host manifest ${host_ClientIdentifier} exists in repo, downloading it"
-   "${cmd_curl}" -H "${AUTH}" -s --fail "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" --output "${WorkingDirectory}/${host_Id}"
+   "${cmd_curl}" -H "${munki_http_basic_auth}" -s --fail "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" --output "${WorkingDirectory}/${host_Id}"
   fi
  elif [[ "${reset_manifest}" == 1 ]] ; then
   echo " Reset Manifest Option is TRUE, will replace host manifest"
@@ -570,7 +570,7 @@ function UploadHostManifest {
  echo " ------------------------------------------------------------------------"
  echo " Uploading host Manifest to munki_repo"
  curl_fn="uploaded_file=@${munki_host_manifest}" ## stupid trick to get curl upload working with below command
- "${cmd_curl}" -H "${AUTH}" -F "$curl_fn" -F hostdir="${MunkiRepoHostSubDir}" -F version="${version}" "${MUNKI_ENROLL_URL}"
+ "${cmd_curl}" -H "${munki_http_basic_auth}" -F "$curl_fn" -F hostdir="${MunkiRepoHostSubDir}" -F version="${version}" "${MUNKI_ENROLL_URL}"
 }
 
 function CleanUp {
