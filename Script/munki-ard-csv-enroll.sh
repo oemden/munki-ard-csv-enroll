@@ -5,7 +5,7 @@
 ##
 ## oem at oemden dot com
 ##
-version="1.8.2" ## Modifications for Cloudflare Check/ new empty file "check" in munki root dir. - renamed enroll file: index.php  to enroll.php - Use array for ManagedInstalls AdditionalHttpHeaders
+version="1.8.2" ## Effectively renamed enroll file: index.php to enroll.php - Use array for ManagedInstalls (multiple) AdditionalHttpHeaders - Add Cloudflare check profile installation
 ############################# EDIT START ####################################################
 ## ---------------------------- Jungle Options  -------------------------------------- #
 host_Id_Choice="SN" # SN ( Serial Number ) | MAC ( Mac Address ) | CN ( ComputerName ) ## the Name of the host's Manifest in Munki
@@ -27,7 +27,7 @@ cf_team_Name="my_cf_team" # Cloudflare team Name
 check_max_duration="30"
 cf_warp_profile_check=1 # 1 ( if you want ) | 0 ( if you don't want ) to check if the Cloudflare WARP profile has been installed
 cf_warp_profile_identifier="cloudflare_warp" # Default Cloudflare Warp profileIdentifier from template is "cloudflare_warp", change accordingly if you use a different one
-cf_warp_Profile=$(profiles -P | grep "${cf_warp_profilke_identifier}" )
+cf_warp_Profile=$(profiles -P | grep "${cf_warp_profile_identifier}" )
 cf_access_client_id="CF-Access-Client-Id: 1234567890abcd.access" # Cloudflare Access Token ID
 cf_access_client_secret="CF-Access-Client-Secret: 1234567890abcdefghijklmnopqrstuvwxyz"  # Cloudflare Access Token Secret
 
@@ -89,7 +89,7 @@ munkireport_preferences_plist="${PreferencesPath}/MunkiReport.plist"
 sal_preferences_plist="${PreferencesPath}/com.salsoftware.sal.plist"
 AppleSoftwareUpdate_plist="${PreferencesPath}/com.apple.SoftwareUpdate.plist"
 ARD_plist="${PreferencesPath}/com.apple.RemoteDesktop.plist"
-AppleSetupDone_file="${TARGET}/var/db/.AppleSetupDone}"
+AppleSetupDone_file="${TARGET}/var/db/.AppleSetupDone"
 SysConfig_preferences="${TARGET}/Library/Preferences/SystemConfiguration/preferences.plist"
 
 BU_CSV_FILES=( "${BU_Munki_Hosts_FileName}" "${BU_Munki_Preferences_FileName}" "${BU_Jungle_Options_FileName}" "${BU_SalKeys_FileName}" "${BU_MRKeys_FileName}")
@@ -449,7 +449,7 @@ function SetHostMunkiPrefs {
 }
 
 function SetHostMunkiReportsPrefs {
- #Basic Settings
+ # Basic Settings
  echo "Writing munkiReport Preferences"
  CmdDefaultsWritePlist "${munkireport_preferences_plist}" BaseUrl -string "${jungle_munkiReportURL}"
  CmdDefaultsWritePlist "${munkireport_preferences_plist}" Passphrase -string "${host_MR_Key}"
@@ -459,14 +459,15 @@ function SetHostMunkiReportsPrefs {
 }
 
 function SetHostSalPrefs {
- #Basic Settings
+ # Basic Settings
  echo "Writing sal Preferences"
  CmdDefaultsWritePlist "${sal_preferences_plist}" ServerURL -string "${jungle_SalURL}"
  CmdDefaultsWritePlist "${sal_preferences_plist}" key -string "${host_Sal_Key}"
 }
 
 function SetHostAppleSoftwareUpdateURLPrefs {
- #Basic Settings
+ # Deprecated now.
+ # Basic Settings
  echo "Writing Apple Software Update Preferences"
  CmdDefaultsWritePlist "${AppleSoftwareUpdate_plist}" CatalogURL -string "${jungle_ASUSURL}"
 }
