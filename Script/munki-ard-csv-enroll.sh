@@ -5,7 +5,7 @@
 ##
 ## oem at oemden dot com
 ##
-version="1.8.2" ## Effectively renamed enroll file: index.php to enroll.php - Use array for ManagedInstalls (multiple) AdditionalHttpHeaders - Add Cloudflare check profile installation
+version="1.8.4" ## Extract AdditionalHttpHeaders from munki's MDM profile to avoid harcoding - Use Cloudfalre Token{id,secret} to not rely on Warp status not suited for silent usage.
 ############################# EDIT START ####################################################
 ## ---------------------------- Jungle Options  -------------------------------------- #
 host_Id_Choice="SN" # SN ( Serial Number ) | MAC ( Mac Address ) | CN ( ComputerName ) ## the Name of the host's Manifest in Munki
@@ -19,7 +19,11 @@ MUNKI_REPO_URL="http://munki.${DomainName}"
 reset_manifest=0 ## 1 ( if you want ) | 0 ( if you don't want ) to reset the Host Manifest in the Repo | WARNING ! For now script will replace Manifest !
 munki_bootstrap=0 ## If you want to bootstrap munki at first boot. Be carefull and test it.
 reboot_after_enroll=0 # 1 ( if you want ) | 0 ( if you don't want ) to reboot after enrolment #TODO
-munki_http_basic_auth="Authorization: Basic bXVua2k6bXVua2k=" ## Please refer to: https://github.com/munki/munki/wiki/Using-Basic-Authentication
+munki_use_profile_for_AdditionalhttpHeaders=1 # Set to 1 to extract "munki_http_basic_auth","cf_access_client_id" and "cf_access_client_secret" from munki MDM profile | set to 0 to hardcode in the script.
+munki_profile_identifier="com.oemden.munkiExtraSettings" # Profile identifier containing munki's AdditionalHttpHeaders
+munki_profile=$(profiles -P | grep "${munki_profile_identifier}" )
+## WARNING SECURITY ISSUES to write token id and secccret below, please use munki_use_profile_for_AdditionalhttpHeaders with a dedicated profile if possible
+# munki_http_basic_auth="Authorization: Basic bXVua2k6bXVua2k=" ## Please refer to: https://github.com/munki/munki/wiki/Using-Basic-Authentication  -> if munki_use_profile_for_AdditionalhttpHeaders is set to 1, will not be used.
 
 ## ------------------------------- Cloudflare ---------------------------------------- #
 check_for_cloudflare=0 # 1 ( if you want ) | 0 ( if you don't want ) to Check Cloudflare Status before running the enrolment
@@ -27,9 +31,10 @@ cf_team_Name="my_cf_team" # Cloudflare team Name
 check_max_duration="30"
 cf_warp_profile_check=1 # 1 ( if you want ) | 0 ( if you don't want ) to check if the Cloudflare WARP profile has been installed
 cf_warp_profile_identifier="cloudflare_warp" # Default Cloudflare Warp profileIdentifier from template is "cloudflare_warp", change accordingly if you use a different one
-cf_warp_Profile=$(profiles -P | grep "${cf_warp_profile_identifier}" )
-cf_access_client_id="CF-Access-Client-Id: 1234567890abcd.access" # Cloudflare Access Token ID
-cf_access_client_secret="CF-Access-Client-Secret: 1234567890abcdefghijklmnopqrstuvwxyz"  # Cloudflare Access Token Secret
+cf_warp_profile=$(profiles -P | grep "${cf_warp_profile_identifier}" )
+## WARNING SECURITY ISSUES to write token id and secccret below, please use munki_use_profile_for_AdditionalhttpHeaders with a dedicated profile if possible
+# cf_access_client_id="CF-Access-Client-Id: 1234567890abcd.access" ## Cloudflare Access Token ID -> if munki_use_profile_for_AdditionalhttpHeaders is set to 1, will not be used.
+# cf_access_client_secret="CF-Access-Client-Secret: 1234567890abcdefghijklmnopqrstuvwxyz"  ## Cloudflare Access Token Secret  -> if munki_use_profile_for_AdditionalhttpHeaders is set to 1, will not be used.
 
 ## ------------------------------- CSV FILE(S) --------------------------------------- #
 csv_field_SEPARATOR=";" ## Eventually Change to whatever separate field you want
@@ -110,9 +115,15 @@ cmd_warpcli="/usr/local/bin/warp-cli"
 #############################################################################################
 
 #################################### prepare stuff ##########################################
+function curl_with_headers() {
+  # prepare curl wrapper with http Headers for easier calls
+  "${cmd_curl}" -H "${munki_http_basic_auth}" -H "${cf_access_client_id}" -H "${cf_access_client_secret}" "$@"
+}
+
 function UrlCheck() {
  # check url is reachable
-  "${cmd_curl}" -o /dev/null -H "${munki_http_basic_auth}" -sw "%{http_code}" "${1}" | grep '^[0-9]\+'
+  # "${cmd_curl}" -o /dev/null -H "${munki_http_basic_auth}" -H "${cf_access_client_id}" -H "${cf_access_client_secret}" -sw "%{http_code}" "${1}" | grep '^[0-9]\+'
+  curl_with_headers -o /dev/null -sw "%{http_code}" "${1}" | grep '^[0-9]\+'
 }
 
 function munki_UrlsAvailability {
@@ -147,7 +158,8 @@ function GetCsvFiles {
  for csv_file in "${BU_CSV_FILES[@]}"
   do
   if [[ "${csv_METHOD}" == "HTTP" ]] ; then
-   	"${cmd_curl}" -H "${munki_http_basic_auth}" -s --fail "${MUNKI_ENROLL_DIR}/${csv_file}" --output "${WorkingDirectory}/${csv_file}"
+   	# "${cmd_curl}" -H "${munki_http_basic_auth}" -H "${cf_access_client_id}" -H "${cf_access_client_secret}" -s --fail "${MUNKI_ENROLL_DIR}/${csv_file}" --output "${WorkingDirectory}/${csv_file}"
+   	curl_with_headers -s --fail "${MUNKI_ENROLL_DIR}/${csv_file}" --output "${WorkingDirectory}/${csv_file}"
   elif [[ "${csv_METHOD}" == "USB" ]] ; then
     cp "/Volumes/${USB_Volume}/csv/${csv_file}" "${WorkingDirectory}/${csv_file}"
   fi
@@ -433,6 +445,8 @@ function SetHostMunkiPrefs {
  echo " Writing munki SoftwareRepoURL"
  CmdDefaultsWritePlist "${munki_preferences_plist}" SoftwareRepoURL -string "${MUNKI_REPO_URL}"
 
+ ## Move below to dedicated function to set http Headers
+ ## Add Option to Not set httpHeaders in plist if munki MDM profile exist
  if [[ -n "${munki_http_basic_auth}" ]] || [[ -n "${cf_access_client_id}" ]] || [[ -n "${cf_access_client_secret}" ]]; then
   echo " Writing munki http authentication"
     auth_headers=()
@@ -559,7 +573,8 @@ function CheckIfHostManifestExistOnMunkiRepo {
  munki_host_manifest_check=$( UrlCheck "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" )
   if [[ "${munki_host_manifest_check}" =~ "OK" ]] ; then
    echo " host manifest ${host_ClientIdentifier} exists in repo, downloading it"
-   "${cmd_curl}" -H "${munki_http_basic_auth}" -s --fail "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" --output "${WorkingDirectory}/${host_Id}"
+  # "${cmd_curl}" -H "${munki_http_basic_auth}" -H "${cf_access_client_id}" -H "${cf_access_client_secret}" -s --fail "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" --output "${WorkingDirectory}/${host_Id}"
+   curl_with_headers -s --fail "${MUNKI_REPO_URL}/manifests/${host_ClientIdentifier}" --output "${WorkingDirectory}/${host_Id}"
   fi
  elif [[ "${reset_manifest}" == 1 ]] ; then
   echo " Reset Manifest Option is TRUE, will replace host manifest"
@@ -570,7 +585,8 @@ function UploadHostManifest {
  echo " ------------------------------------------------------------------------"
  echo " Uploading host Manifest to munki_repo"
  curl_fn="uploaded_file=@${munki_host_manifest}" ## stupid trick to get curl upload working with below command
- "${cmd_curl}" -H "${munki_http_basic_auth}" -F "$curl_fn" -F hostdir="${MunkiRepoHostSubDir}" -F version="${version}" "${MUNKI_ENROLL_URL}"
+ # "${cmd_curl}" -H "${munki_http_basic_auth}" -H "${cf_access_client_id}" -H "${cf_access_client_secret}" -F "$curl_fn" -F hostdir="${MunkiRepoHostSubDir}" -F version="${version}" "${MUNKI_ENROLL_URL}"
+ curl_with_headers -F "$curl_fn" -F hostdir="${MunkiRepoHostSubDir}" -F version="${version}" "${MUNKI_ENROLL_URL}"
 }
 
 function CleanUp {
@@ -602,7 +618,8 @@ function EndIt {
 }
 
 ################################ Cloudflare Warp CHECK ######################################
-# Warp must be running for munki to be reacheable
+## Warp must be running for munki to be reacheable OR you must use Cloudflare's token with munki http Headers
+## Below if only relying on Cloudflare WARP. Proved to be problemtaic in silent deployments and token is much more reliable.
 
 function warp_CheckAppInstallation {
 # if system_profiler SPApplicationsDataType | grep -iq "${cf_app_Name}" ; then
@@ -636,15 +653,15 @@ function warp_CheckStatus() {
 
 function warp_CheckProfile {
  # Check if WARP profile is installed
- if [[ -n "${cf_warp_Profile}" ]] && [[ "${cf_warp_profile_check}" == 1 ]]; then
+ if [[ -n "${cf_warp_profile}" ]] && [[ "${cf_warp_profile_check}" == 1 ]]; then
   echo " WARP profile is installed"
-  warp_profile="OK"
+  warp_profile_checked="OK"
  else
   echo " WARP profile is NOT installed, please install it first"
  fi
 }
 
-function Cloudflare_Checked {
+function Cloudflare_Warp_Checked {
  if [[ "${check_for_cloudflare}" == 1 ]] ; then
   echo "Warp check requested"
   warp_CheckAppInstallation
@@ -652,7 +669,7 @@ function Cloudflare_Checked {
   warp_CheckStatus
   warp_CheckProfile
   # if [[ "${App_installed}" == "OK" ]] && [[ "${team_url_access}" == "OK" ]] && [[ "${warp_status}" == "OK" ]] ; then
-  if [[ "${App_installed}" == "OK" ]] && [[ "${team_url_access}" == "OK" ]] && [[ "${warp_status}" == "OK" ]] && [[ "${cf_warp_profile_check}" == 0 || "${warp_profile}" == "OK" ]] ; then
+  if [[ "${App_installed}" == "OK" ]] && [[ "${team_url_access}" == "OK" ]] && [[ "${warp_status}" == "OK" ]] && [[ "${cf_warp_profile_check}" == 0 || "${warp_profile_checked}" == "OK" ]] ; then
    echo " Warp Setup OK, Continuing to enroll in munki"
   else
    echo " Warp Setup KO, Can't continue to munki enrolment"
@@ -661,10 +678,61 @@ function Cloudflare_Checked {
  fi
 }
 
+################################ Extract Munki Http Headers from MDM profile ######################################
+## Warp must be running for munki to be reacheable OR you must use Cloudflare's token with munki http Headers
+## Below if only relying on Cloudflare WARP. Proved to be problemtaic in silent deployments and token is much more reliable.
+
+function munki_CheckProfile {
+ # Check if Munki profile is installed
+ if [[ -n "${munki_profile}" ]]; then
+  echo " Munki $munki_profile_identifier profile is installed"
+  munki_profile_checked="OK"
+ else
+  echo " Munki $munki_profile_identifier profile is NOT installed, please install it first or set variable \"munki_use_profile_for_AdditionalhttpHeaders\" to 0 "
+  exit 1
+ fi
+}
+
+function munki_extract_httpHeaders() {
+  # check if we want to extract Headers from Profile
+  if [[ "${munki_use_profile_for_AdditionalhttpHeaders}" == 1 ]] ; then
+    echo "Profile extraction enabled"
+
+    munki_CheckProfile
+
+    if [[ ${munki_profile_checked} == "OK" ]] ; then
+      # Reset harcoded values if uncommented
+      echo "Resetting hardcoded headers"
+      munki_http_basic_auth=""
+      cf_access_client_id=""
+      cf_access_client_secret=""
+
+      # Extract HTTP headers from ManagedInstalls MDM profile payload
+      munki_profile_AdditionalHttpHeaders=$(sudo system_profiler SPConfigurationProfileDataType -xml | grep -A 5 "AdditionalHttpHeaders")
+
+      echo "Extracting http Headers from profile: $munki_profile_identifier"
+      munki_http_basic_auth=$(echo "$munki_profile_AdditionalHttpHeaders" | grep -o '"Authorization: Basic [^"]*"' | sed 's/"//g')
+      cf_access_client_id=$(echo "$munki_profile_AdditionalHttpHeaders" | grep -o '"CF-Access-Client-Id: [^"]*"' | sed 's/"//g')
+      cf_access_client_secret=$(echo "$munki_profile_AdditionalHttpHeaders" | grep -o '"CF-Access-Client-Secret: [^"]*"' | sed 's/"//g')
+    fi
+
+  fi
+  # Display results
+  echo_Debug "munki_http_basic_auth=\"$munki_http_basic_auth\""
+  echo_Debug "cf_access_client_id=\"$cf_access_client_id\""
+  echo_Debug "cf_access_client_secret=\"$cf_access_client_secret\""
+
+}
+
+
+################################ Set Http Headers for the Whole Script curl commands and plist ######################################
+
+
 #############################################################################################
 
 function DoIt {
- Cloudflare_Checked
+ Cloudflare_Warp_Checked
+ munki_extract_httpHeaders
  munki_UrlsAvailability
  PrepareWorkingDirectory
  GetCsvFiles
@@ -683,6 +751,8 @@ DoIt
 exit 0
 
 ######################################## TODOS ##############################################
+## Effectively renamed enroll file: index.php to enroll.php DONE
+## Use array for ManagedInstalls (multiple) AdditionalHttpHeaders - Add Cloudflare check profile installation DONE
 ## Check Warp Status before running. DONE
 ## Add Cloudflare Access Token DONE
 ## Update munki httpheaders to use an array DONE
