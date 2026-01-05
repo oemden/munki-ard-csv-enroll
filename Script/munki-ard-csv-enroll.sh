@@ -5,7 +5,7 @@
 ##
 ## oem at oemden dot com
 ##
-version="1.8.4" ## Extract AdditionalHttpHeaders from munki's MDM profile to avoid harcoding - Use Cloudfalre Token{id,secret} to not rely on Warp status not suited for silent usage.
+version="1.8.4" ## Extract AdditionalHttpHeaders from munki's MDM profile to avoid harcoding and Use Cloudflare Token{id,secret} to not rely on Warp status which turned not well suited for silent usage.
 ############################# EDIT START ####################################################
 ## ---------------------------- Jungle Options  -------------------------------------- #
 host_Id_Choice="SN" # SN ( Serial Number ) | MAC ( Mac Address ) | CN ( ComputerName ) ## the Name of the host's Manifest in Munki
@@ -16,6 +16,7 @@ AppleSetupDone="1" ## 1 will create the file (/var/db/.AppleSetupDone) - usefull
 ## ---------------------------- Munki / Managed Software Center ---------------------- #
 DomainName="hq.example.com"
 MUNKI_REPO_URL="http://munki.${DomainName}"
+
 reset_manifest=0 ## 1 ( if you want ) | 0 ( if you don't want ) to reset the Host Manifest in the Repo | WARNING ! For now script will replace Manifest !
 munki_bootstrap=0 ## If you want to bootstrap munki at first boot. Be carefull and test it.
 reboot_after_enroll=0 # 1 ( if you want ) | 0 ( if you don't want ) to reboot after enrolment #TODO
@@ -26,7 +27,7 @@ munki_profile=$(profiles -P | grep "${munki_profile_identifier}" )
 # munki_http_basic_auth="Authorization: Basic bXVua2k6bXVua2k=" ## Please refer to: https://github.com/munki/munki/wiki/Using-Basic-Authentication  -> if munki_use_profile_for_AdditionalhttpHeaders is set to 1, will not be used.
 
 ## ------------------------------- Cloudflare ---------------------------------------- #
-check_for_cloudflare=0 # 1 ( if you want ) | 0 ( if you don't want ) to Check Cloudflare Status before running the enrolment
+check_for_cloudflare_warp=0 # 1 ( if you want ) | 0 ( if you don't want ) to Check Cloudflare Status before running the enrolment
 cf_team_Name="my_cf_team" # Cloudflare team Name
 check_max_duration="30"
 cf_warp_profile_check=1 # 1 ( if you want ) | 0 ( if you don't want ) to check if the Cloudflare WARP profile has been installed
@@ -48,7 +49,7 @@ BU_Jungle_Options_FileName="BU_Jungle_Options.csv" ## csv file with sal, asus, m
 BU_SalKeys_FileName="BU_SalKeys.csv" ## csv file for sal BU/GP keys
 BU_MRKeys_FileName="BU_MRKeys.csv" ## csv files for Munkireport BU/GP keys.
 
-echoDebug=0 # print extra feedback if set on 1. low feedback if set to 0
+echoDebug=1 # print extra feedback if set on 1. low feedback if set to 0
 
 ############################# EDIT STOP #####################################################
 ##! DON'T EDIT BELOW UNLESS YOU KNOW WHAT YOU'RE DOING !##
@@ -442,11 +443,13 @@ function SetHostMunkiPrefs {
  echo "Writing munki Preferences..."
  echo " Writing munki ClientIdentifier"
  CmdDefaultsWritePlist "${munki_preferences_plist}" ClientIdentifier -string "${host_ClientIdentifier}"
+ ############################################################
+ ## TODO: do not write if Profile exist and SoftwareRepoURL is set
  echo " Writing munki SoftwareRepoURL"
  CmdDefaultsWritePlist "${munki_preferences_plist}" SoftwareRepoURL -string "${MUNKI_REPO_URL}"
 
  ## Move below to dedicated function to set http Headers
- ## Add Option to Not set httpHeaders in plist if munki MDM profile exist
+ ## TODO: do not write if Profile exist and headers exist
  if [[ -n "${munki_http_basic_auth}" ]] || [[ -n "${cf_access_client_id}" ]] || [[ -n "${cf_access_client_secret}" ]]; then
   echo " Writing munki http authentication"
     auth_headers=()
@@ -455,6 +458,7 @@ function SetHostMunkiPrefs {
   [[ -n "${cf_access_client_secret}" ]] && auth_headers+=("${cf_access_client_secret}")
   CmdDefaultsWritePlist "${munki_preferences_plist}" AdditionalHttpHeaders -array "${auth_headers[@]}"
  fi
+ ############################################################
 
  if [[ -n "${jungle_HelpURL}" ]] ; then
   echo " Writing munki HelpURL"
@@ -662,7 +666,7 @@ function warp_CheckProfile {
 }
 
 function Cloudflare_Warp_Checked {
- if [[ "${check_for_cloudflare}" == 1 ]] ; then
+ if [[ "${check_for_cloudflare_warp}" == 1 ]] ; then
   echo "Warp check requested"
   warp_CheckAppInstallation
   warp_CheckUrlsAvailability
@@ -740,9 +744,9 @@ function DoIt {
  GetBUJungleOptionsFromCSV
  WriteHostConfig
  WriteHostManifest
- UploadHostManifest
- CleanUp
- EndIt
+#  UploadHostManifest
+#  CleanUp
+#  EndIt
 }
 
 ############################## ENROLL to the JUNGLE #########################################
@@ -751,6 +755,8 @@ DoIt
 exit 0
 
 ######################################## TODOS ##############################################
+## add option to create Manifest if host not set in CSV - aka if no match, create manifest with default catalog & default manifest. TODO
+## Add option to not set httpHeaders in plist if munki MDM profile exist. DONE
 ## Effectively renamed enroll file: index.php to enroll.php DONE
 ## Use array for ManagedInstalls (multiple) AdditionalHttpHeaders - Add Cloudflare check profile installation DONE
 ## Check Warp Status before running. DONE
